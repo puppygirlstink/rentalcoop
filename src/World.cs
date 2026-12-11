@@ -33,8 +33,6 @@ namespace RentalCoop
             "EnableHidingSpot", "GotItem", "ActivateBigRoomInteractables", "MoveMonster", "StartEndingCutscene",
         };
 
-        // Host only: commands run in the current scene, replayed to players who join mid-scene.
-        static readonly List<string> commandLog = new List<string>();
         static readonly List<KeyValuePair<string, string>> pendingCommands = new List<KeyValuePair<string, string>>();
         static int sceneLoadFrame;
 
@@ -43,22 +41,40 @@ namespace RentalCoop
         static string lastSceneRequest;
         static float lastSceneRequestTime = -100f;
 
-        // The conversation this player is in (by the node it was started from), and when past ones ended.
+        // The conversation this player is in (named by the node it started from) and the world commands it
+        // has run so far; plus, per node, when this player's last run ended and what it ran.
         static string runNode;
         static float runStart;
-        static readonly Dictionary<string, float> runEnded = new Dictionary<string, float>();
+        static readonly List<string> runCommands = new List<string>();
+        class PastRun { public float Ended; public List<string> Commands; }
+        static readonly Dictionary<string, PastRun> pastRuns = new Dictionary<string, PastRun>();
+        // Commands from another player in the same conversation, held until this player's run ends.
+        static readonly List<KeyValuePair<string, string>> heldCommands = new List<KeyValuePair<string, string>>();
 
         public static void OnDialogueStart(string node)
         {
             OnDialogueEnd();
             runNode = node;
             runStart = Time.unscaledTime;
+            runCommands.Clear();
         }
 
         public static void OnDialogueEnd()
         {
-            if (runNode != null) runEnded[runNode] = Time.unscaledTime;
+            if (runNode == null) return;
+            var past = new PastRun { Ended = Time.unscaledTime, Commands = new List<string>(runCommands) };
+            pastRuns[runNode] = past;
             runNode = null;
+            // Anything the other player's run did that ours did not (a different branch of the same
+            // conversation, such as the one that starts the ending) still has to happen here.
+            foreach (var held in heldCommands)
+            {
+                if (past.Commands.Remove(held.Value))
+                    Plugin.Log("Skipped remote <<" + held.Value + ">>: this player's own conversation already did it");
+                else
+                    pendingCommands.Add(held);
+            }
+            heldCommands.Clear();
         }
 
         static bool beastPending;
@@ -75,9 +91,9 @@ namespace RentalCoop
         public static void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
             if (mode != LoadSceneMode.Single) return;
-            commandLog.Clear();
             runNode = null;
-            runEnded.Clear();
+            pastRuns.Clear();
+            heldCommands.Clear();
             beastPending = false;
             wantedScene = null;
             sceneLoadFrame = Time.frameCount;
@@ -159,8 +175,8 @@ namespace RentalCoop
             string name = text.Trim().Split(' ')[0];
             if (!WorldCommands.Contains(name)) return;
             if (name == "SetSpecialMaterial") PlayerSync.RebuildAtFrame = Time.frameCount + 3;
+            if (runNode != null) runCommands.Add(text);
             string scene = SceneName;
-            if (S.IsHost) commandLog.Add(text);
             string node = runNode ?? "";
             float elapsed = runNode != null ? Time.unscaledTime - runStart : 0f;
             S.Send(Msg.Command, w => { w.Write(scene); w.Write(text); w.Write(node); w.Write(elapsed); });
@@ -168,21 +184,23 @@ namespace RentalCoop
 
         public static void OnRemoteCommand(string scene, string text, string node, float elapsed)
         {
-            // Two players in the same conversation at the same time each run its commands themselves.
-            // Applying the other player's copy as well would do everything twice (and "toggle" commands
-            // would cancel out), so it is skipped when the two conversations overlap in time.
+            // Two players can be in the same conversation at overlapping times. Each game runs the
+            // conversation's commands itself, so the other player's copy of a command is only applied
+            // here if this player's own run did not (or will not) do the same thing.
             if (node.Length > 0 && scene == SceneName)
             {
-                bool overlap = runNode == node;
-                float ended;
-                if (!overlap && runEnded.TryGetValue(node, out ended) && ended >= Time.unscaledTime - elapsed - 1f) overlap = true;
-                if (overlap)
+                if (runNode == node)
                 {
-                    Plugin.Log("Skipped remote <<" + text + ">>: this player is in the same conversation (" + node + ")");
+                    heldCommands.Add(new KeyValuePair<string, string>(scene, text));
+                    return;
+                }
+                PastRun past;
+                if (pastRuns.TryGetValue(node, out past) && past.Ended >= Time.unscaledTime - elapsed - 1f && past.Commands.Remove(text))
+                {
+                    Plugin.Log("Skipped remote <<" + text + ">>: this player's own conversation already did it");
                     return;
                 }
             }
-            if (S != null && S.IsHost && scene == SceneName) commandLog.Add(text);
             pendingCommands.Add(new KeyValuePair<string, string>(scene, text));
         }
 
@@ -267,7 +285,6 @@ namespace RentalCoop
                 if (WorldCalls(it).Count == 0) return;
                 string text = InteractPrefix + PathOf(it.transform);
                 string scene = SceneName;
-                if (S.IsHost) commandLog.Add(text);
                 S.Send(Msg.Command, w => { w.Write(scene); w.Write(text); w.Write(""); w.Write(0f); });
             }
             catch (Exception ex) { Plugin.Log("Interact: " + ex.Message); }

@@ -66,6 +66,8 @@ namespace RentalCoop
                 yield break;
             }
 
+            string conv = Environment.GetEnvironmentVariable("RENTALCOOP_CONVTEST");
+            if (!string.IsNullOrEmpty(conv) && mode != "host") Plugin.Runner.StartCoroutine(ConvClient(conv));
             float seconds = 50f;
             float.TryParse(Environment.GetEnvironmentVariable("RENTALCOOP_SECONDS") ?? "", out seconds);
             if (seconds <= 0f) seconds = 50f;
@@ -106,7 +108,9 @@ namespace RentalCoop
                             HarmonyLib.AccessTools.Method(typeof(Interactable), "invokeInteractionDelayed").Invoke(target, null);
                             throw new OperationCanceledException("interaction sent");
                         }
+                        if (!string.IsNullOrEmpty(conv)) World.OnDialogueStart("testnode");
                         World.OnLocalCommand(testCommand);
+                        if (!string.IsNullOrEmpty(conv)) Plugin.Runner.StartCoroutine(EndRunSoon());
                         dispatch.Invoke(runner, new object[] { testCommand, (Action)(() => { }) });
                         if (Environment.GetEnvironmentVariable("RENTALCOOP_REPEAT") == "1")
                             dispatch.Invoke(runner, new object[] { testCommand, (Action)(() => Plugin.Log("TEST conversation continued after the failed command")) });
@@ -117,6 +121,30 @@ namespace RentalCoop
             while (Time.realtimeSinceStartup < end) yield return null;
             Plugin.Log("TEST done");
             Application.Quit();
+        }
+
+        static IEnumerator EndRunSoon()
+        {
+            yield return new WaitForSecondsRealtime(1f);
+            World.OnDialogueEnd();
+        }
+
+        /// <summary>Client side of the same-conversation test: be "in" the conversation while the host runs it.</summary>
+        static IEnumerator ConvClient(string kind)
+        {
+            while (Plugin.S == null || !Plugin.S.Ready) yield return null;
+            yield return new WaitForSecondsRealtime(10f);
+            Plugin.Log("TEST client: entering conversation testnode (" + kind + ")");
+            World.OnDialogueStart("testnode");
+            yield return new WaitForSecondsRealtime(7f);
+            if (kind == "dup")
+            {
+                Plugin.Log("TEST client: own conversation runs the same command");
+                World.OnLocalCommand(Environment.GetEnvironmentVariable("RENTALCOOP_COMMAND"));
+            }
+            yield return new WaitForSecondsRealtime(3f);
+            Plugin.Log("TEST client: conversation over");
+            World.OnDialogueEnd();
         }
 
         static IEnumerator Shot(string path, float after)

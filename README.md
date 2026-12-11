@@ -1,4 +1,4 @@
-# Rental Co-op (0.2.0)
+# Rental Co-op (0.2.1)
 
 A BepInEx 5 mod that lets two or more people play through Rental together, and adds save states to the game. Every player is their own Umi; the story, the items and the monster are shared.
 

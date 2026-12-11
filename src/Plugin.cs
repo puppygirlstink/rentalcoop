@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.IO;
 using BepInEx;
@@ -10,7 +10,7 @@ using UnityEngine.SceneManagement;
 
 namespace RentalCoop
 {
-    [BepInPlugin("rentalcoop", "Rental Co-op", "0.2.0")]
+    [BepInPlugin("rentalcoop", "Rental Co-op", "0.2.1")]
     public class Plugin : BaseUnityPlugin
     {
         public static Plugin I;
@@ -55,7 +55,7 @@ namespace RentalCoop
             DontDestroyOnLoad(go);
             go.hideFlags = HideFlags.HideAndDontSave;
             Runner = go.AddComponent<CoopRunner>();
-            Log("Rental Co-op 0.2.0 loaded");
+            Log("Rental Co-op 0.2.1 loaded");
         }
 
         public static void Log(string s)
