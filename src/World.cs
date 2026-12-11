@@ -81,6 +81,7 @@ namespace RentalCoop
             beastPending = false;
             wantedScene = null;
             sceneLoadFrame = Time.frameCount;
+            SaveStates.OnSceneLoaded(scene);
         }
 
         public static void OnLocalSceneTransition(GameManager gm, string target, bool immediate)
@@ -305,9 +306,8 @@ namespace RentalCoop
 
         // ---------------------------------------------------------------- joining
 
-        public static void WriteWelcome(BinaryWriter w)
+        public static void WriteVars(BinaryWriter w)
         {
-            w.Write(SceneName);
             var floats = new Dictionary<string, float>();
             var strings = new Dictionary<string, string>();
             var bools = new Dictionary<string, bool>();
@@ -322,29 +322,53 @@ namespace RentalCoop
             foreach (var kv in strings) { w.Write(kv.Key); w.Write(kv.Value ?? ""); }
             w.Write(bools.Count);
             foreach (var kv in bools) { w.Write(kv.Key); w.Write(kv.Value); }
-            w.Write(commandLog.Count);
-            foreach (var c in commandLog) w.Write(c);
+        }
+
+        /// <summary>Read story flags into the game. With clear, flags not in the data are forgotten.</summary>
+        public static void ReadVars(BinaryReader r, bool clear)
+        {
+            var floats = new Dictionary<string, float>();
+            var strings = new Dictionary<string, string>();
+            var bools = new Dictionary<string, bool>();
+            int n = r.ReadInt32();
+            for (int i = 0; i < n; i++) { string k = r.ReadString(); floats[k] = r.ReadSingle(); }
+            n = r.ReadInt32();
+            for (int i = 0; i < n; i++) { string k = r.ReadString(); strings[k] = r.ReadString(); }
+            n = r.ReadInt32();
+            for (int i = 0; i < n; i++) { string k = r.ReadString(); bools[k] = r.ReadBoolean(); }
+            var store = GameManager.Instance != null ? GameManager.Instance.VariableStorage : null;
+            if (store == null) return;
+            ApplyingRemote = true;
+            try { store.SetAllVariables(floats, strings, bools, clear); }
+            finally { ApplyingRemote = false; }
+        }
+
+        public static void WriteWelcome(BinaryWriter w)
+        {
+            string scene = SceneName;
+            w.Write(scene);
+            // A player joining mid-game receives the host's world as a save state.
+            byte[] state = null;
+            if (!LocalScenes.Contains(scene) && GameManager.Instance != null)
+            {
+                try { state = SaveStates.Capture(); }
+                catch (Exception ex) { Plugin.Log("Welcome state: " + ex.Message); }
+            }
+            w.Write(state != null);
+            if (state != null) { w.Write(state.Length); w.Write(state); }
+            else WriteVars(w);
         }
 
         public static void ReadWelcome(BinaryReader r)
         {
             string scene = r.ReadString();
-            var store = GameManager.Instance != null ? GameManager.Instance.VariableStorage : null;
-            ApplyingRemote = true;
-            try
+            if (r.ReadBoolean())
             {
-                int n = r.ReadInt32();
-                for (int i = 0; i < n; i++) { string k = r.ReadString(); float v = r.ReadSingle(); if (store != null) store.SetValue(k, v); }
-                n = r.ReadInt32();
-                for (int i = 0; i < n; i++) { string k = r.ReadString(); string v = r.ReadString(); if (store != null) store.SetValue(k, v); }
-                n = r.ReadInt32();
-                for (int i = 0; i < n; i++) { string k = r.ReadString(); bool v = r.ReadBoolean(); if (store != null) store.SetValue(k, v); }
+                byte[] state = r.ReadBytes(r.ReadInt32());
+                try { SaveStates.LoadBytes(state, true); }
+                catch (Exception ex) { Plugin.Log("Welcome state: " + ex.Message); }
             }
-            finally { ApplyingRemote = false; }
-            int cmds = r.ReadInt32();
-            for (int i = 0; i < cmds; i++) pendingCommands.Add(new KeyValuePair<string, string>(scene, r.ReadString()));
-            // Join the host wherever they are, unless they are still in the menus.
-            if (!LocalScenes.Contains(scene) && scene != SceneName) GoToScene(scene, true);
+            else ReadVars(r, false);
         }
 
         // ---------------------------------------------------------------- monster

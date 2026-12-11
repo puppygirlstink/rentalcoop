@@ -10,7 +10,7 @@ using UnityEngine.SceneManagement;
 
 namespace RentalCoop
 {
-    [BepInPlugin("rentalcoop", "Rental Co-op", "0.1.1")]
+    [BepInPlugin("rentalcoop", "Rental Co-op", "0.2.0")]
     public class Plugin : BaseUnityPlugin
     {
         public static Plugin I;
@@ -21,6 +21,8 @@ namespace RentalCoop
         public static ConfigEntry<int> Port;
         public static ConfigEntry<string> LastAddress;
         public static ConfigEntry<KeyCode> MenuKey;
+        public static ConfigEntry<KeyCode> QuickSaveKey;
+        public static ConfigEntry<KeyCode> QuickLoadKey;
 
         static StreamWriter logFile;
         static string toast;
@@ -34,6 +36,8 @@ namespace RentalCoop
             Port = Config.Bind("Direct", "Port", 27420, "TCP port used when hosting or joining a direct connection.");
             LastAddress = Config.Bind("Direct", "LastAddress", "127.0.0.1", "Last address joined.");
             MenuKey = Config.Bind("General", "MenuKey", KeyCode.F6, "Opens the co-op menu.");
+            QuickSaveKey = Config.Bind("Saves", "QuickSaveKey", KeyCode.F5, "Saves to the quick slot.");
+            QuickLoadKey = Config.Bind("Saves", "QuickLoadKey", KeyCode.F9, "Loads the quick slot.");
 
             try
             {
@@ -51,7 +55,7 @@ namespace RentalCoop
             DontDestroyOnLoad(go);
             go.hideFlags = HideFlags.HideAndDontSave;
             Runner = go.AddComponent<CoopRunner>();
-            Log("Rental Co-op 0.1.1 loaded");
+            Log("Rental Co-op 0.2.0 loaded");
         }
 
         public static void Log(string s)
@@ -175,7 +179,7 @@ namespace RentalCoop
             addressField = Plugin.LastAddress.Value + ":" + Plugin.Port.Value;
             nameField = Plugin.PlayerName.Value;
             Dev.Start(this);
-            Plugin.Toast("Rental Co-op: press " + Plugin.MenuKey.Value + " for the co-op menu");
+            Plugin.Toast("Rental Co-op: " + Plugin.MenuKey.Value + " menu, " + Plugin.QuickSaveKey.Value + " quick save, " + Plugin.QuickLoadKey.Value + " quick load");
         }
 
         void Update()
@@ -195,6 +199,8 @@ namespace RentalCoop
             catch (Exception ex) { Plugin.Log("World: " + ex); }
 
             if (Input.GetKeyDown(Plugin.MenuKey.Value)) SetMenu(!menuOpen);
+            if (Input.GetKeyDown(Plugin.QuickSaveKey.Value)) SaveStates.Save(0);
+            if (Input.GetKeyDown(Plugin.QuickLoadKey.Value)) SaveStates.Load(0);
             if (menuOpen)
             {
                 Cursor.visible = true;
@@ -370,6 +376,24 @@ namespace RentalCoop
                 GUILayout.Space(8);
                 if (GUILayout.Button(s.IsHost ? "Stop hosting" : "Leave")) Plugin.Disconnect(null);
             }
+            GUILayout.Space(10);
+            GUILayout.Label("Save states  (" + Plugin.QuickSaveKey.Value + " quick save, " + Plugin.QuickLoadKey.Value + " quick load)");
+            string noSave = SaveStates.WhyNotSave();
+            string noLoad = SaveStates.WhyNotLoad();
+            for (int slot = 0; slot < SaveStates.SlotCount; slot++)
+            {
+                string info = SaveStates.Info(slot);
+                GUILayout.BeginHorizontal();
+                GUILayout.Label((slot == 0 ? "Quick" : "Slot " + slot) + ": " + (info ?? "empty"), GUILayout.Width(250));
+                GUI.enabled = noSave == null;
+                if (GUILayout.Button("Save")) SaveStates.Save(slot);
+                GUI.enabled = noLoad == null && info != null;
+                if (GUILayout.Button("Load")) { SaveStates.Load(slot); SetMenu(false); }
+                GUI.enabled = true;
+                GUILayout.EndHorizontal();
+            }
+            if (noSave != null) GUILayout.Label(noSave);
+            else if (noLoad != null) GUILayout.Label(noLoad);
             GUILayout.Space(4);
             GUILayout.Label(Plugin.MenuKey.Value + " closes this menu.");
             GUI.DragWindow();

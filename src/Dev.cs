@@ -22,6 +22,7 @@ namespace RentalCoop
         public static void Start(MonoBehaviour runner)
         {
             if (Environment.GetEnvironmentVariable("RENTALCOOP_DUMP") == "1") runner.StartCoroutine(Dump());
+            if (Environment.GetEnvironmentVariable("RENTALCOOP_SAVETEST") == "1") runner.StartCoroutine(SaveTest());
             string auto = Environment.GetEnvironmentVariable("RENTALCOOP_AUTO");
             if (!string.IsNullOrEmpty(auto)) runner.StartCoroutine(Auto(auto));
         }
@@ -38,9 +39,32 @@ namespace RentalCoop
             string testCommand = Environment.GetEnvironmentVariable("RENTALCOOP_COMMAND");
             Plugin.PlayerName.Value = mode + "-" + System.Diagnostics.Process.GetCurrentProcess().Id;
 
-            yield return new WaitForSecondsRealtime(4f);
+            bool lateJoin = Environment.GetEnvironmentVariable("RENTALCOOP_LATEJOIN") == "1";
+            yield return new WaitForSecondsRealtime(mode != "host" && lateJoin ? 24f : 4f);
             if (mode == "host") Plugin.HostDirect(port); else Plugin.JoinDirect("127.0.0.1", port);
             if (!test) yield break;
+            if (lateJoin)
+            {
+                // The host plays on alone first; the client must arrive into the same world.
+                Plugin.Runner.StartCoroutine(StatusLoop(Time.realtimeSinceStartup + 45f));
+                if (mode == "host")
+                {
+                    GameManager.Instance.TransitionToScene(testScene);
+                    yield return new WaitForSecondsRealtime(8f);
+                    var r0 = UnityEngine.Object.FindObjectOfType<DialogueRunner>();
+                    if (r0.IsDialogueRunning) r0.Stop();
+                    var me = PlayerController.Instance;
+                    var body = me.GetComponent<CharacterController>();
+                    body.enabled = false; me.transform.position += new Vector3(1.5f, 0f, 2f); body.enabled = true;
+                    GameObject.Find("Banquito").SetActive(false);
+                    GameManager.Instance.VariableStorage.SetValue("$coopTest", true);
+                    Plugin.Log("TEST host: world changed before anyone joined");
+                }
+                yield return new WaitForSecondsRealtime(mode == "host" ? 34f : 20f);
+                Plugin.Log("TEST done");
+                Application.Quit();
+                yield break;
+            }
 
             float seconds = 50f;
             float.TryParse(Environment.GetEnvironmentVariable("RENTALCOOP_SECONDS") ?? "", out seconds);
@@ -115,13 +139,60 @@ namespace RentalCoop
                 bool flag = false;
                 if (GameManager.Instance != null && GameManager.Instance.VariableStorage != null)
                     GameManager.Instance.VariableStorage.TryGetValue<bool>("$coopTest", out flag);
-                sb.Append(" $coopTest=" + flag);
+                sb.Append(" $coopTest=" + flag + " banquito=" + (GameObject.Find("Banquito") != null));
                 if (s != null)
                     foreach (var p in s.Players.Values)
                         sb.Append(" | " + p.Name + " scene=" + p.Scene + " body=" + p.HasBody + " at=" + p.Pos.ToString("F2") +
                                   " avatar=" + (p.Avatar != null && p.Avatar.Alive ? p.Avatar.Root.transform.position.ToString("F2") : "none"));
                 Plugin.Log(sb.ToString());
             }
+        }
+
+        // ------------------------------------------------------------ save state round trip
+
+        static string WorldSummary()
+        {
+            var pc = PlayerController.Instance;
+            var banquito = GameObject.Find("Banquito");
+            var bm = UnityEngine.Object.FindObjectOfType<BeastManager>();
+            bool flag = false;
+            GameManager.Instance.VariableStorage.TryGetValue<bool>("$coopTest", out flag);
+            var runner = UnityEngine.Object.FindObjectOfType<DialogueRunner>();
+            return "scene=" + World.SceneName + " me=" + (pc != null ? pc.transform.position.ToString("F2") : "nobody") +
+                   " banquito=" + (banquito != null) + " items=" + (bm != null ? bm.currentItems.ToString() : "?") +
+                   " $coopTest=" + flag + " dialogue=" + (runner != null && runner.IsDialogueRunning) +
+                   " canMove=" + (pc != null && pc.IsMovementEnabled());
+        }
+
+        /// <summary>Change the world, save, wreck it, load, and log the state at each step.</summary>
+        static IEnumerator SaveTest()
+        {
+            yield return new WaitForSecondsRealtime(4f);
+            GameManager.Instance.TransitionToScene("InsideHouse");
+            yield return new WaitForSecondsRealtime(7f);
+            var runner = UnityEngine.Object.FindObjectOfType<DialogueRunner>();
+            if (runner.IsDialogueRunning) runner.Stop();
+            var pc = PlayerController.Instance;
+            pc.EnableMovement(true);
+            yield return null;
+            var cc = pc.GetComponent<CharacterController>();
+            cc.enabled = false; pc.transform.position += new Vector3(1.5f, 0f, 2f); cc.enabled = true;
+            GameObject.Find("Banquito").SetActive(false);
+            UnityEngine.Object.FindObjectOfType<BeastManager>().currentItems = 2;
+            GameManager.Instance.VariableStorage.SetValue("$coopTest", true);
+            yield return new WaitForSecondsRealtime(1f);
+            Plugin.Log("SAVETEST before save: " + WorldSummary() + " why=" + SaveStates.WhyNotSave());
+            SaveStates.Save(4);
+            yield return new WaitForSecondsRealtime(1f);
+            // wreck the state: other scene, flag off
+            GameManager.Instance.VariableStorage.SetValue("$coopTest", false);
+            GameManager.Instance.TransitionToScene("Shrine");
+            yield return new WaitForSecondsRealtime(7f);
+            Plugin.Log("SAVETEST after wrecking: " + WorldSummary());
+            SaveStates.Load(4);
+            yield return new WaitForSecondsRealtime(8f);
+            Plugin.Log("SAVETEST after load: " + WorldSummary());
+            Application.Quit();
         }
 
         // ------------------------------------------------------------ scene + dialogue dump

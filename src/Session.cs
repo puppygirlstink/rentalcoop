@@ -7,7 +7,7 @@ namespace RentalCoop
 {
     public static class Protocol
     {
-        public const int Version = 2;
+        public const int Version = 3;
     }
 
     public enum Msg : byte
@@ -23,6 +23,7 @@ namespace RentalCoop
         Command,        // everyone: a world-changing dialogue command
         BeastActivate,  // host -> clients
         Face,           // everyone: Umi's face material changed
+        LoadState,      // host -> clients: load this save state
     }
 
     public class RemotePlayer
@@ -258,6 +259,13 @@ namespace RentalCoop
                 }
                 case Msg.SceneChange:
                     World.OnRemoteScene(r.ReadString(), r.ReadBoolean());
+                    break;
+                case Msg.LoadState:
+                    if (!IsHost && sender == 0)
+                    {
+                        Plugin.Toast("The host loaded a save");
+                        SaveStates.LoadBytes(r.ReadBytes(r.ReadInt32()), true);
+                    }
                     break;
                 case Msg.VarSet:
                     World.OnRemoteVar(r);
