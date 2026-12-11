@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>netstandard2.1</TargetFramework>
+    <AssemblyName>RentalCoop</AssemblyName>
+    <RootNamespace>RentalCoop</RootNamespace>
+    <LangVersion>latest</LangVersion>
+    <Nullable>disable</Nullable>
+    <DebugType>none</DebugType>
+    <ProduceReferenceAssembly>false</ProduceReferenceAssembly>
+    <AppendTargetFrameworkToOutputPath>false</AppendTargetFrameworkToOutputPath>
+    <NoWarn>CS0436;MSB3277;CS1701;CS1702;CS0618</NoWarn>
+    <!-- Override these on the command line if the game or BepInEx live elsewhere -->
+    <GameDir Condition="'$(GameDir)' == ''">G:\Games\SteamLibrary\steamapps\common\Rental</GameDir>
+    <Managed>$(GameDir)\RENTAL_Data\Managed</Managed>
+    <BepInExCore Condition="'$(BepInExCore)' == ''">$(APPDATA)\raicuparta\rai-pal\data\installed-mods\5940663823731547776\bepinex\BepInEx\core</BepInExCore>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="$(Managed)\*.dll" Exclude="$(Managed)\System*.dll;$(Managed)\mscorlib.dll;$(Managed)\netstandard.dll;$(Managed)\Mono.*.dll;$(Managed)\Microsoft.*.dll">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="$(BepInExCore)\BepInEx.dll;$(BepInExCore)\0Harmony.dll">
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+</Project>
