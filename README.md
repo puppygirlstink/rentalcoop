@@ -7,7 +7,7 @@ A BepInEx 5 mod that lets two or more people play through Rental together. Every
 Every player needs the same version of the mod.
 
 1. Install BepInEx 5 (Mono, x64) for Rental. If you use Rai Pal, installing any Unity mod on Rental (for example Everyone) already does this.
-2. Download [dist/RentalCoop-0.1.0.zip](dist/RentalCoop-0.1.0.zip) and unzip it, then copy the `RentalCoop` folder (containing `RentalCoop.dll`) into `BepInEx/plugins/`.
+2. Download the latest zip from the [Releases page](https://github.com/puppygirlstink/rentalcoop/releases) and unzip it, then copy the `RentalCoop` folder (containing `RentalCoop.dll`) into `BepInEx/plugins/`.
    With Rai Pal that is `%APPDATA%\raicuparta\rai-pal\data\installed-mods\<number>\bepinex\BepInEx\plugins\`.
 3. Start the game. A line at the bottom of the screen says "Rental Co-op: press F6 for the co-op menu".
 
