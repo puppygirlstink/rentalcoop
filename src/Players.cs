@@ -65,10 +65,8 @@ namespace RentalCoop
                 }
             }
 
-            float top = a.Root.transform.position.y;
-            foreach (var rend in clone.GetComponentsInChildren<Renderer>(true))
-                top = Mathf.Max(top, rend.bounds.max.y);
-            a.Height = Mathf.Clamp(top - a.Root.transform.position.y, 0.2f, 5f);
+            var body = local.GetComponent<CharacterController>();
+            a.Height = body != null ? Mathf.Clamp((body.center.y + body.height * 0.5f) * local.transform.lossyScale.y, 0.3f, 3f) : 1.5f;
 
             if (!string.IsNullOrEmpty(p.Face)) a.ApplyFace(p.Face);
             return a;

@@ -10,7 +10,7 @@ using UnityEngine.SceneManagement;
 
 namespace RentalCoop
 {
-    [BepInPlugin("rentalcoop", "Rental Co-op", "0.1.0")]
+    [BepInPlugin("rentalcoop", "Rental Co-op", "0.1.1")]
     public class Plugin : BaseUnityPlugin
     {
         public static Plugin I;
@@ -51,7 +51,7 @@ namespace RentalCoop
             DontDestroyOnLoad(go);
             go.hideFlags = HideFlags.HideAndDontSave;
             Runner = go.AddComponent<CoopRunner>();
-            Log("Rental Co-op 0.1.0 loaded");
+            Log("Rental Co-op 0.1.1 loaded");
         }
 
         public static void Log(string s)
@@ -262,8 +262,9 @@ namespace RentalCoop
         void DrawNameTags()
         {
             var s = Plugin.S;
-            var cam = Camera.main;
-            if (s == null || cam == null) return;
+            if (s == null || s.Players.Count == 0) return;
+            var cam = GameCamera();
+            if (cam == null) return;
             if (tagStyle == null)
                 tagStyle = new GUIStyle(GUI.skin.label) { alignment = TextAnchor.MiddleCenter, fontStyle = FontStyle.Bold };
             foreach (var p in s.Players.Values)
@@ -271,15 +272,30 @@ namespace RentalCoop
                 if (p.Avatar == null || !p.Avatar.Alive || !p.Visible) continue;
                 // The game draws to a small render texture shown on a UI image, so go through
                 // viewport coordinates and map them onto wherever that image sits on screen.
-                Vector3 vp = cam.WorldToViewportPoint(p.Avatar.Root.transform.position + Vector3.up * (p.Avatar.Height * 1.15f));
-                if (vp.z <= 0f) continue;
+                Vector3 vp = cam.WorldToViewportPoint(p.Avatar.Root.transform.position + Vector3.up * (p.Avatar.Height + 0.15f));
+                if (vp.z <= 0f || vp.x < 0f || vp.x > 1f || vp.y < 0f || vp.y > 1f) continue;
                 Rect view = GameViewRect(cam);
-                var rect = new Rect(view.x + vp.x * view.width - 100, view.y + (1f - vp.y) * view.height - 22, 200, 22);
+                // Keep the label inside the game picture: the black bars beside it are never redrawn.
+                float x = Mathf.Clamp(view.x + vp.x * view.width - 100f, view.x, Mathf.Max(view.x, view.xMax - 200f));
+                float y = Mathf.Clamp(view.y + (1f - vp.y) * view.height - 22f, view.y, Mathf.Max(view.y, view.yMax - 22f));
+                var rect = new Rect(x, y, 200, 22);
                 GUI.color = Color.black;
                 GUI.Label(new Rect(rect.x + 1, rect.y + 1, rect.width, rect.height), p.Name, tagStyle);
                 GUI.color = Color.white;
                 GUI.Label(rect, p.Name, tagStyle);
             }
+        }
+
+        Camera gameCamera;
+
+        /// <summary>The camera the player looks through. Mirrors have cameras too, so go by name first.</summary>
+        Camera GameCamera()
+        {
+            if (gameCamera != null && gameCamera.isActiveAndEnabled) return gameCamera;
+            var go = GameObject.Find("Main Camera");
+            gameCamera = go != null ? go.GetComponent<Camera>() : null;
+            if (gameCamera == null || !gameCamera.isActiveAndEnabled) gameCamera = Camera.main;
+            return gameCamera;
         }
 
         RenderTexture viewFor;

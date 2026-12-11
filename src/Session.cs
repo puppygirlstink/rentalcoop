@@ -7,7 +7,7 @@ namespace RentalCoop
 {
     public static class Protocol
     {
-        public const int Version = 1;
+        public const int Version = 2;
     }
 
     public enum Msg : byte
@@ -263,7 +263,7 @@ namespace RentalCoop
                     World.OnRemoteVar(r);
                     break;
                 case Msg.Command:
-                    World.OnRemoteCommand(r.ReadString(), r.ReadString());
+                    World.OnRemoteCommand(r.ReadString(), r.ReadString(), r.ReadString(), r.ReadSingle());
                     break;
                 case Msg.BeastActivate:
                     if (!IsHost && sender == 0)

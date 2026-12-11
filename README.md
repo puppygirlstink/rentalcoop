@@ -1,4 +1,4 @@
-# Rental Co-op (0.1.0)
+# Rental Co-op (0.1.1)
 
 A BepInEx 5 mod that lets two or more people play through Rental together. Every player is their own Umi; the story, the items and the monster are shared.
 
@@ -39,6 +39,7 @@ Players who join are brought to the scene the host is in.
 
 - If the host leaves, the session ends.
 - Players can walk through each other.
+- If two players are in the same conversation at the same time, each sees it through on their own; its effects are applied once.
 - A player who is in the middle of a conversation when the group changes area is pulled along and the conversation is cut off.
 - Running Everyone at the same time works, but you will see both its avatar and the co-op Umi for the same friend.
 

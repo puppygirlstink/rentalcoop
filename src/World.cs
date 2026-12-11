@@ -43,6 +43,24 @@ namespace RentalCoop
         static string lastSceneRequest;
         static float lastSceneRequestTime = -100f;
 
+        // The conversation this player is in (by the node it was started from), and when past ones ended.
+        static string runNode;
+        static float runStart;
+        static readonly Dictionary<string, float> runEnded = new Dictionary<string, float>();
+
+        public static void OnDialogueStart(string node)
+        {
+            OnDialogueEnd();
+            runNode = node;
+            runStart = Time.unscaledTime;
+        }
+
+        public static void OnDialogueEnd()
+        {
+            if (runNode != null) runEnded[runNode] = Time.unscaledTime;
+            runNode = null;
+        }
+
         static bool beastPending;
         static Vector3 beastPos;
 
@@ -58,6 +76,8 @@ namespace RentalCoop
         {
             if (mode != LoadSceneMode.Single) return;
             commandLog.Clear();
+            runNode = null;
+            runEnded.Clear();
             beastPending = false;
             wantedScene = null;
             sceneLoadFrame = Time.frameCount;
@@ -140,11 +160,27 @@ namespace RentalCoop
             if (name == "SetSpecialMaterial") PlayerSync.RebuildAtFrame = Time.frameCount + 3;
             string scene = SceneName;
             if (S.IsHost) commandLog.Add(text);
-            S.Send(Msg.Command, w => { w.Write(scene); w.Write(text); });
+            string node = runNode ?? "";
+            float elapsed = runNode != null ? Time.unscaledTime - runStart : 0f;
+            S.Send(Msg.Command, w => { w.Write(scene); w.Write(text); w.Write(node); w.Write(elapsed); });
         }
 
-        public static void OnRemoteCommand(string scene, string text)
+        public static void OnRemoteCommand(string scene, string text, string node, float elapsed)
         {
+            // Two players in the same conversation at the same time each run its commands themselves.
+            // Applying the other player's copy as well would do everything twice (and "toggle" commands
+            // would cancel out), so it is skipped when the two conversations overlap in time.
+            if (node.Length > 0 && scene == SceneName)
+            {
+                bool overlap = runNode == node;
+                float ended;
+                if (!overlap && runEnded.TryGetValue(node, out ended) && ended >= Time.unscaledTime - elapsed - 1f) overlap = true;
+                if (overlap)
+                {
+                    Plugin.Log("Skipped remote <<" + text + ">>: this player is in the same conversation (" + node + ")");
+                    return;
+                }
+            }
             if (S != null && S.IsHost && scene == SceneName) commandLog.Add(text);
             pendingCommands.Add(new KeyValuePair<string, string>(scene, text));
         }
@@ -231,7 +267,7 @@ namespace RentalCoop
                 string text = InteractPrefix + PathOf(it.transform);
                 string scene = SceneName;
                 if (S.IsHost) commandLog.Add(text);
-                S.Send(Msg.Command, w => { w.Write(scene); w.Write(text); });
+                S.Send(Msg.Command, w => { w.Write(scene); w.Write(text); w.Write(""); w.Write(0f); });
             }
             catch (Exception ex) { Plugin.Log("Interact: " + ex.Message); }
         }
@@ -402,6 +438,9 @@ namespace RentalCoop
             Patch(h, AccessTools.Method(typeof(InMemoryVariableStorage), "SetValue", new[] { typeof(string), typeof(float) }), self, null, "VarFloatPostfix");
             Patch(h, AccessTools.Method(typeof(InMemoryVariableStorage), "SetValue", new[] { typeof(string), typeof(bool) }), self, null, "VarBoolPostfix");
             Patch(h, AccessTools.Method(typeof(DialogueRunner), "HandleCommand"), self, "CommandPrefix", null);
+            Patch(h, AccessTools.Method(typeof(DialogueRunner), "StartDialogue"), self, "DialogueStartPrefix", null);
+            Patch(h, AccessTools.Method(typeof(DialogueRunner), "HandleDialogueComplete"), self, null, "DialogueCompletePostfix");
+            Patch(h, AccessTools.Method(typeof(DialogueRunner), "DispatchCommandToGameObject", new[] { typeof(string), typeof(Action) }), self, null, "DispatchPostfix");
             Patch(h, AccessTools.Method(typeof(BeastManager), "ActivateBeast"), self, "BeastPrefix", null);
             Patch(h, AccessTools.Method(typeof(BeastManager), "ResetTimer"), self, null, "BeastTimerPostfix");
             Patch(h, AccessTools.Method(typeof(ChangeUmiMaterial), "ChangeFaceMaterial"), self, null, "FacePostfix");
@@ -429,6 +468,18 @@ namespace RentalCoop
         static void VarFloatPostfix(string __0, float __1) { World.OnLocalVar(__0, 1, __1); }
         static void VarBoolPostfix(string __0, bool __1) { World.OnLocalVar(__0, 2, __1); }
         static void CommandPrefix(Yarn.Command __0) { World.OnLocalCommand(__0.Text); }
+        static void DialogueStartPrefix(string __0) { World.OnDialogueStart(__0); }
+        static void DialogueCompletePostfix() { World.OnDialogueEnd(); }
+
+        // The game's dialogue runner never continues after a command that fails (for example one aimed at
+        // an object another player already removed), which would leave the player stuck in the conversation.
+        static void DispatchPostfix(object __result, string __0, Action __1)
+        {
+            if (__result == null || __result.ToString() != "Failed" || __1 == null) return;
+            Plugin.Log("Dialogue command <<" + __0 + ">> failed here; continuing the conversation");
+            try { __1(); }
+            catch (Exception ex) { Plugin.Log("Continue after failed command: " + ex.Message); }
+        }
         static void InteractPrefix(Interactable __instance) { World.OnLocalInteract(__instance); }
         static bool BeastPrefix(BeastManager __instance) { return World.OnActivateBeast(__instance); }
         static void BeastTimerPostfix(BeastManager __instance) { World.OnResetTimer(__instance); }

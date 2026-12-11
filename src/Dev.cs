@@ -84,6 +84,8 @@ namespace RentalCoop
                         }
                         World.OnLocalCommand(testCommand);
                         dispatch.Invoke(runner, new object[] { testCommand, (Action)(() => { }) });
+                        if (Environment.GetEnvironmentVariable("RENTALCOOP_REPEAT") == "1")
+                            dispatch.Invoke(runner, new object[] { testCommand, (Action)(() => Plugin.Log("TEST conversation continued after the failed command")) });
                     }
                     catch (Exception ex) { Plugin.Log("TEST command failed: " + (ex.InnerException ?? ex).Message); }
                 }
